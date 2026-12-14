@@ -1,7 +1,8 @@
 import logging
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
+from core.config import GROQ_API_KEY
 from graph.state import WeatherState
 from persistence import database
 from prompts.routing import ROUTER_PROMPT
@@ -97,21 +98,32 @@ def route_request_node(state: WeatherState) -> WeatherState:
     recent_messages = _format_recent_messages(state)
 
     decision = _keyword_memory_decision(query)
-    if decision is None:
+    state["routing_error"] = ""
+    if decision is None and not GROQ_API_KEY:
+        state["routing_error"] = (
+            "Groq is not configured. Add GROQ_API_KEY to the local .env file "
+            "and restart the app."
+        )
+        decision = _safe_fallback_decision()
+    elif decision is None:
         try:
             from core.llm import llm
 
-            structured_llm = llm.with_structured_output(RouterDecision)
-            prompt = (
-                f"{ROUTER_PROMPT}\n\n"
-                "Return a JSON-compatible object that matches the RouterDecision schema.\n"
+            structured_llm = llm.with_structured_output(RouterDecision, method="json_mode")
+            request = (
                 f"Recent conversation:\n{recent_messages}\n"
-                f"User query: {query}\n"
-                f"Previous city: {previous_city or 'None'}"
+                f"Previous city: {previous_city or 'None'}\n"
+                f"User query: {query}"
             )
-            decision = structured_llm.invoke([HumanMessage(content=prompt)])
+            decision = structured_llm.invoke(
+                [SystemMessage(content=ROUTER_PROMPT), HumanMessage(content=request)]
+            )
         except Exception:
-            logger.exception("Router LLM call failed; falling back to chat intent.")
+            logger.exception("Groq could not classify the weather request.")
+            state["routing_error"] = (
+                "Groq could not identify the request type and city. "
+                "Try again or check the app's Groq configuration."
+            )
             decision = _safe_fallback_decision()
 
     decision = _normalize_decision(decision, previous_city)

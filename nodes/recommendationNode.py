@@ -1,6 +1,6 @@
 import logging
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from graph.state import WeatherState
 from prompts.recommendation import RECOMMENDATION_PROMPT
@@ -153,13 +153,18 @@ def _fallback_output(state: WeatherState) -> RecommendationOutput:
 
 def generate_recommendation_node(state: WeatherState) -> WeatherState:
     observations = _build_observations(state)
-    prompt = f"{RECOMMENDATION_PROMPT}\n\nWeather Intelligence:\n{observations}"
+    instructions = (
+        f"{RECOMMENDATION_PROMPT} "
+        "Return a JSON object with summary, advice, and risk_level."
+    )
 
     try:
         from core.llm import llm
 
-        structured_llm = llm.with_structured_output(RecommendationOutput)
-        output = structured_llm.invoke([HumanMessage(content=prompt)])
+        structured_llm = llm.with_structured_output(RecommendationOutput, method="json_mode")
+        output = structured_llm.invoke(
+            [SystemMessage(content=instructions), HumanMessage(content=observations)]
+        )
     except Exception:
         logger.exception("Recommendation LLM call failed; using fallback.")
         output = _fallback_output(state)

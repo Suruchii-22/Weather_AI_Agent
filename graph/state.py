@@ -7,6 +7,7 @@ class WeatherState(TypedDict, total=False):
     intent: str
     city: str
     required_nodes: list[str]
+    routing_error: str
     location_data: dict
     weather_data: dict
     forecast_data: dict

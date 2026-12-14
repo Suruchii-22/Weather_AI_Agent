@@ -1,7 +1,7 @@
 import json
 import logging
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from graph.state import WeatherState
 from persistence import database
@@ -15,8 +15,9 @@ def _parse_memory_action(query: str) -> dict:
     try:
         from core.llm import llm
 
-        prompt = f"{MEMORY_PROMPT}\n\nUser message: {query}"
-        response = llm.invoke([HumanMessage(content=prompt)])
+        response = llm.bind(response_format={"type": "json_object"}).invoke(
+            [SystemMessage(content=MEMORY_PROMPT), HumanMessage(content=query)]
+        )
         parsed = json.loads(response.content)
         if parsed.get("memory_action") not in {"save_city", "get_city", "get_history", "none"}:
             return {"memory_action": "none", "city": ""}
@@ -40,8 +41,9 @@ def handle_memory_node(state: WeatherState) -> WeatherState:
     parsed = _parse_memory_action(state["user_query"])
     action = parsed.get("memory_action", "none")
 
-    if action == "save_city":
-        city = parsed.get("city", "").strip()
+    city = parsed.get("city")
+    if action == "save_city" and isinstance(city, str) and city.strip():
+        city = city.strip()
         database.save_preference(user_id, favorite_city=city, last_city=city)
         state["city"] = city
         state["final_response"] = (
@@ -62,6 +64,11 @@ def handle_memory_node(state: WeatherState) -> WeatherState:
         else:
             lines = [f"[{m['role'].upper()}] {m['content']}" for m in msgs]
             state["final_response"] = "Here's your recent conversation:\n" + "\n".join(lines)
+    else:
+        state["final_response"] = (
+            "I couldn't process that memory request. Try asking me to save a city "
+            "or show your history."
+        )
 
     if state.get("city") and state["city"] != "Unknown":
         database.save_preference(user_id, last_city=state["city"])

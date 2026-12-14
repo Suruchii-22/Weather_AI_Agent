@@ -40,15 +40,17 @@ def _build_chat_messages(state: WeatherState) -> list:
 
 def handle_conversation_node(state: WeatherState) -> WeatherState:
     """Generate a response for conversational queries."""
-    try:
-        from core.llm import llm
+    response = state.get("routing_error", "")
+    if not response:
+        try:
+            from core.llm import llm
 
-        chat_messages = _build_chat_messages(state)
-        ai_response = llm.invoke(chat_messages)
-        response = ai_response.content.strip()
-    except Exception:
-        logger.exception("Conversation LLM call failed; using fallback response.")
-        response = FALLBACK_RESPONSE
+            chat_messages = _build_chat_messages(state)
+            ai_response = llm.invoke(chat_messages)
+            response = ai_response.content.strip()
+        except Exception:
+            logger.exception("Conversation LLM call failed; using fallback response.")
+            response = FALLBACK_RESPONSE
 
     state["city"] = ""
     state["final_response"] = response
